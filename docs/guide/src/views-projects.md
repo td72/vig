@@ -66,7 +66,9 @@ name containing `start` / `begin` is the span start, `target` / `end` /
 without dates, from the iteration field's start and duration. `+` / `-`
 zoom between month, week and day scales, `h` / `l` scroll the timeline,
 and `t` drops into the table and back. Items without a span are listed
-without a bar. By default the timeline opens at the earliest item's start
+without a bar. A view's grouping puts one bold heading row (`<value>
+(<count>)`, `No <field>` last) above each group's items, as in the table.
+By default the timeline opens at the earliest item's start
 at the week scale; [`projects-roadmap`](config-reference.md#projects-roadmap)
 (`start "-7d"`, `zoom "month"`) changes where it opens and how zoomed,
 per view through a local view's `roadmap { … }`.

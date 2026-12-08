@@ -396,7 +396,7 @@ project needed. Local views follow the project's saved views in the `v` /
     [Projects view](views-projects.md#saved-views)), evaluated locally
   - `columns "<field>"` — the single-select field whose options become the
     board columns (default `Status`)
-  - `group-by "<field>"` — swimlanes on the board, group rows in the table
+  - `group-by "<field>"` — swimlanes on the board, group heading rows in the table and the roadmap
   - `sort "<field>" "asc" | "desc"` — repeatable; the first is the board's
     card order and the table's initial sort
   - `fields "<field>" …` — the table columns, in order

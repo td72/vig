@@ -207,6 +207,7 @@ pub struct BoardPane {
     /// `projects-roadmap`: where roadmaps open and at which zoom, unless
     /// the view says otherwise.
     roadmap_defaults: roadmap::RoadmapSettings,
+    /// Roadmap mode: first visible row, counting group heading rows.
     roadmap_offset: usize,
     loading: bool,
     error: Option<String>,
@@ -987,7 +988,13 @@ impl BoardPane {
                 }
                 t
             }
-            BoardMode::Roadmap => format!("Roadmap{name} [{}]", self.zoom.label()),
+            BoardMode::Roadmap => {
+                let mut t = format!("Roadmap{name} [{}]", self.zoom.label());
+                if let Some(f) = &self.group_field {
+                    t.push_str(&format!(" · by {}", f.name));
+                }
+                t
+            }
             BoardMode::Table => {
                 let mut t = match self.sort_label() {
                     Some(s) => format!(
@@ -1428,11 +1435,35 @@ impl BoardPane {
         let header_h = 2usize;
         let rows_h = (inner.height as usize).saturating_sub(header_h);
         self.view_height = rows_h as u16;
-        // Keep the selected row on screen.
-        if self.table_row < self.roadmap_offset {
-            self.roadmap_offset = self.table_row;
-        } else if rows_h > 0 && self.table_row >= self.roadmap_offset + rows_h {
-            self.roadmap_offset = self.table_row + 1 - rows_h;
+        // The rows as drawn: a heading before each group of the view's
+        // grouping (as in the table), then its items.
+        let mut group_starts: std::collections::HashMap<usize, String> =
+            std::collections::HashMap::new();
+        let mut start = 0;
+        for (label, count) in &self.groups {
+            group_starts.insert(start, format!("{label} ({count})"));
+            start += count;
+        }
+        let mut visual_rows: Vec<Result<usize, &str>> =
+            Vec::with_capacity(self.sorted.len() + self.groups.len());
+        for ri in 0..self.sorted.len() {
+            if let Some(label) = group_starts.get(&ri) {
+                visual_rows.push(Err(label));
+            }
+            visual_rows.push(Ok(ri));
+        }
+        // Keep the selected row on screen — with its group's heading when
+        // it is the first of the group.
+        let visual = self.table_row + self.headers_before(self.table_row);
+        let top = if group_starts.contains_key(&self.table_row) {
+            visual.saturating_sub(1)
+        } else {
+            visual
+        };
+        if top < self.roadmap_offset {
+            self.roadmap_offset = top;
+        } else if rows_h > 0 && visual >= self.roadmap_offset + rows_h {
+            self.roadmap_offset = visual + 1 - rows_h;
         }
         // Day of the leftmost visible cell, and a cell → in-view test.
         let visible = |x: i64| -> Option<usize> {
@@ -1528,14 +1559,26 @@ impl BoardPane {
         lines.push(cells_to_line(vec![Span::raw(" ".repeat(left_w))], &months));
         lines.push(cells_to_line(vec![Span::raw(" ".repeat(left_w))], &ticks));
 
-        for (ri, (&idx, span)) in self
-            .sorted
-            .iter()
-            .zip(&spans)
-            .enumerate()
-            .skip(self.roadmap_offset)
-            .take(rows_h)
-        {
+        for row in visual_rows.iter().skip(self.roadmap_offset).take(rows_h) {
+            let ri = match row {
+                Ok(ri) => *ri,
+                Err(label) => {
+                    // A group heading: no bar, only the today line.
+                    let mut cells = vec![(' ', Style::default()); chart_w];
+                    for &c in &today_cells {
+                        cells[c] = ('┊', Style::default().fg(Color::Yellow));
+                    }
+                    let left = vec![Span::styled(
+                        pad(label, left_w),
+                        Style::default()
+                            .fg(Color::Magenta)
+                            .add_modifier(Modifier::BOLD),
+                    )];
+                    lines.push(cells_to_line(left, &cells));
+                    continue;
+                }
+            };
+            let (idx, span) = (self.sorted[ri], &spans[ri]);
             let item = &board.items[idx];
             let selected = show_selection && ri == self.table_row;
             let hl = theme::search_highlight_for(match_set, current_match, idx);
@@ -2557,5 +2600,116 @@ mod roadmap_render_tests {
             selected_row.contains('█'),
             "selected row lost its bar: {selected_row:?}"
         );
+    }
+
+    /// Draw a Roadmap view of the test board grouped by `Status` on a
+    /// `height`-row terminal; returns the screen's lines.
+    fn draw_grouped(p: &mut BoardPane, height: u16) -> Vec<String> {
+        let sh = shared();
+        let ctx = crate::core::app::AppContext {
+            should_quit: false,
+            active_page: 0,
+            page_labels: vec![],
+            page_keys: vec![],
+            show_help: false,
+            status_message: None,
+            error_dialog: None,
+            workdir: std::path::PathBuf::new(),
+            needs_full_redraw: false,
+            last_input: std::time::Instant::now(),
+            auto_refresh: true,
+            page_request: None,
+            select_worktree: None,
+        };
+        let mut term = Terminal::new(TestBackend::new(100, height)).unwrap();
+        term.draw(|f| {
+            let area = f.area();
+            p.render(f, &ctx, &sh, area);
+        })
+        .unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..height)
+            .map(|row| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, row)].symbol().to_string())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn grouped_roadmap() -> BoardPane {
+        let mut p = BoardPane::new(1, 2, Some(0));
+        let mut b = board();
+        let mut v = view(1, "Timeline");
+        v.layout = ViewLayout::Roadmap;
+        v.group_by = vec!["Status".into()];
+        b.views = vec![v];
+        // A span around today, so every item row has a bar in view.
+        let t = roadmap::today();
+        let (y, m, d) = roadmap::civil_from_days(t);
+        let date = format!("{y:04}-{m:02}-{d:02}");
+        for item in &mut b.items {
+            item.fields
+                .insert("start date".into(), serde_json::Value::String(date.clone()));
+        }
+        p.set_board(b);
+        p
+    }
+
+    /// A grouped Roadmap view draws one heading per group above its
+    /// items — label and count, no bar — and names the field in the title.
+    #[test]
+    fn grouped_roadmap_draws_a_heading_per_group() {
+        let mut p = grouped_roadmap();
+        assert_eq!(p.mode, BoardMode::Roadmap);
+        assert!(p.groups.len() > 1, "the test board has several statuses");
+        assert!(p.title().contains("by Status"), "{}", p.title());
+        let lines = draw_grouped(&mut p, 30);
+        let mut last = 0;
+        for (label, count) in p.groups.clone() {
+            let heading = format!("{label} ({count})");
+            let at = lines
+                .iter()
+                .position(|l| l.contains(&heading))
+                .unwrap_or_else(|| panic!("no heading {heading:?} in {lines:#?}"));
+            assert!(at > last, "headings follow the group order");
+            assert!(!lines[at].contains('█'), "a heading has no bar");
+            // The group's items follow, each with its bar.
+            for line in &lines[at + 1..at + 1 + count] {
+                assert!(line.contains('█'), "item row without a bar: {line:?}");
+            }
+            last = at;
+        }
+    }
+
+    /// Headings count as rows when scrolling: the selected item stays on
+    /// screen at the bottom, and back at the top its group's heading is
+    /// shown above it.
+    #[test]
+    fn grouped_roadmap_scrolls_with_its_headings() {
+        let mut p = grouped_roadmap();
+        let sh = shared();
+        let title_of = |p: &BoardPane| -> String {
+            let t = p.selected_item().unwrap().title();
+            t.chars().take(8).collect()
+        };
+        // Borders (2) + time scale (2) leave 3 rows: fewer than the
+        // items plus their headings.
+        assert!(p.sorted.len() + p.groups.len() > 3);
+        p.execute(&sh, BoardAction::Nav(NavAction::JumpBottom));
+        let lines = draw_grouped(&mut p, 7);
+        let needle = title_of(&p);
+        assert!(
+            lines.iter().any(|l| l.contains(&needle)),
+            "the last item scrolled out of view: {lines:#?}"
+        );
+        p.execute(&sh, BoardAction::Nav(NavAction::JumpTop));
+        let lines = draw_grouped(&mut p, 7);
+        let (label, count) = p.groups[0].clone();
+        let heading = lines
+            .iter()
+            .position(|l| l.contains(&format!("{label} ({count})")))
+            .expect("the first group's heading is back on screen");
+        assert!(lines[heading + 1].contains(&title_of(&p)));
     }
 }
