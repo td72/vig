@@ -46,6 +46,14 @@ Type@1ms '  sort "Target date" "asc"'
 Enter
 Type@1ms "}"
 Enter
+Type@1ms 'projects-view "Grouped timeline" {'
+Enter
+Type@1ms '  layout "roadmap"'
+Enter
+Type@1ms '  group-by "Status"'
+Enter
+Type@1ms "}"
+Enter
 Type@1ms "K"
 Enter
 Sleep 300ms
@@ -140,6 +148,17 @@ Sleep 1.5s
 # the header
 Type "v"
 Sleep 3.5s
+
+# And a second local view: the roadmap grouped by Status — a heading row
+# (value and count) above each group's items
+Type "v"
+Sleep 3s
+Type "j"
+Sleep 1s
+Type "j"
+Sleep 1s
+Type "j"
+Sleep 2s
 
 # Quit
 Type "q"

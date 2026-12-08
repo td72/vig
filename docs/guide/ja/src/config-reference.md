@@ -388,7 +388,7 @@ GitHub に保存するのではなく、ここで定義する Projects ボード
   - `filter "<式>"` — 保存済みビューのフィルタ構文
     （[Projects ビュー](views-projects.md#保存済みビュー)参照）を手元で評価
   - `columns "<field>"` — ボードの列にする単一選択フィールド（既定 `Status`）
-  - `group-by "<field>"` — ボードではスイムレーン、テーブルではグループ行
+  - `group-by "<field>"` — ボードではスイムレーン、テーブルとロードマップではグループの見出し行
   - `sort "<field>" "asc" | "desc"` — 複数可。先頭がボードのカード順と
     テーブルの初期ソート
   - `fields "<field>" …` — テーブルの列（この順）
